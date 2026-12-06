@@ -77,7 +77,7 @@ jobs:
           file: ./Dockerfile
           push: true
           pull: true
-          no-cache: ${{ github.event_name == 'schedule' }}
+          no-cache: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           platforms: linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
