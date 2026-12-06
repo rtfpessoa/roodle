@@ -23,6 +23,8 @@ import (
 
 const (
 	sessionName = "gin_session"
+	// shutdownTimeout stays below Docker's default 10s stop grace period.
+	shutdownTimeout = 5 * time.Second
 )
 
 var (
@@ -56,7 +58,8 @@ func ConfigRuntime() {
 func StartServer() error {
 	var err error
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
 	gin.SetMode(gin.ReleaseMode)
 
@@ -144,36 +147,7 @@ func StartServer() error {
 		Handler: router,
 	}
 
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("failed to start server", zap.Error(err))
-		}
-	}()
-
-	// Wait for interrupt signal to gracefully shutdown the server with
-	// a timeout of 5 seconds.
-	quit := make(chan os.Signal, 1)
-	// kill (no param) default send syscanll.SIGTERM
-	// kill -2 is syscall.SIGINT
-	// kill -9 is syscall. SIGKILL but can"t be catch, so don't need add it
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	logger.Info("shutting down server...")
-
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		logger.Error("failed to shutdown server", zap.Error(err))
-		return err
-	}
-
-	select {
-	case <-ctx.Done():
-		logger.Error("shutdown server timeout")
-	}
-	logger.Info("server shutdown successfully")
-
-	return nil
+	return serve(ctx, srv, shutdownTimeout)
 }
 
 func index(c *gin.Context) {
