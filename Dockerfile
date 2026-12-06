@@ -19,8 +19,9 @@ WORKDIR /app
 
 COPY package.json .
 COPY yarn.lock .
-RUN echo 'network-timeout 600000' > .yarnrc
-RUN yarn
+RUN npm install --global yarn@1 && \
+  echo 'network-timeout 600000' > .yarnrc && \
+  yarn --frozen-lockfile
 
 COPY .env .
 COPY tsconfig.json .
