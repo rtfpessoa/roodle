@@ -27,3 +27,6 @@ go.work
 # OpenAPI generated files
 *.gen.go
 *.gen.ts
+
+# Local secrets
+.server.env

@@ -3,6 +3,9 @@ name: docker
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
 
 jobs:
   version:
@@ -29,7 +32,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     needs: [version]
     permissions:
       contents: read
@@ -47,10 +50,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/rtfpessoa/roodle
+          flavor: |
+            latest=false
           tags: |
-            type=semver,pattern={{version}},value=${{ needs.version.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.version }}
-            type=semver,pattern={{major}},value=${{ needs.version.outputs.version }}
+            type=raw,value=latest
+            type=semver,pattern={{version}},value=${{ needs.version.outputs.version }},enable=${{ github.event_name == 'push' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.version }},enable=${{ github.event_name == 'push' }}
+            type=semver,pattern={{major}},value=${{ needs.version.outputs.version }},enable=${{ github.event_name == 'push' }}
 
       - name: Build Cache for Docker
         uses: actions/cache@v5
@@ -76,6 +82,8 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           platforms: linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -83,47 +91,15 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: SERVICE_VERSION=${{ needs.version.outputs.version }}
 
-  datadog:
-    runs-on: ubuntu-latest
-    environment: Production
-    needs: [version, build]
-    steps:
-      - name: Datadog Service Catalog Metadata Provider
-        uses: arcxp/datadog-service-catalog-metadata-provider@v2.2.0
-        with:
-          schema-version: v2.2
-          datadog-hostname: api.datadoghq.eu
-          datadog-key: "${{ secrets.DATADOG_API_KEY }}"
-          datadog-app-key: "${{ secrets.DATADOG_APP_KEY }}"
-          service-name: roodle-api
-          application: roodle
-          tier: critical
-          team: rtfpessoa
-          email: rtfrodrigo@gmail.com
-          languages: |
-            -  go
-          lifecycle: production
-          type: web
-          links: |
-            - name: roodle
-              type: repo
-              url: https://github.com/rtfpessoa/roodle
-
   tag:
     runs-on: ubuntu-latest
-    needs: [version, build, datadog]
+    needs: [version, build]
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
     steps:
       - name: Tag commit
         uses: tvdias/github-tagger@v0.0.1
         with:
           repo-token: "${{ secrets.GITHUB_TOKEN }}"
           tag: "${{ needs.version.outputs.version }}"
-
-  deploy:
-    runs-on: ubuntu-latest
-    environment: Production
-    needs: [version, build, datadog]
-    steps:
-      - name: Deploy service on Render
-        run: |
-          curl -X GET -v "${{ secrets.RENDER_DEPLOY_WEBHOOK }}&imgURL=ghcr.io%2Frtfpessoa%2Froodle%3A${{ needs.version.outputs.version }}"
